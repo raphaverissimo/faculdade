@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard Admin – ShopPIE</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<nav>
+  <span class="logo">🛒 ShopPIE Admin</span>
+  <a href="dashboard.html">Dashboard</a>
+  <a href="produtos.html">Produtos</a>
+  <a href="vendas.html">Vendas</a>
+  <a href="../catalogo.html" style="margin-left:auto">Ver Loja</a>
+  <a href="#" onclick="localStorage.clear();window.location.href='/index.html'">Sair</a>
+</nav>
+
+<div class="container">
+  <h2 class="page-title">📊 Dashboard</h2>
+
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Produtos Ativos</div>
+      <div class="kpi-value" id="kpi-produtos">—</div>
+    </div>
+    <div class="kpi-card" style="border-top-color:#16a34a">
+      <div class="kpi-label">Vendas no Mês</div>
+      <div class="kpi-value" id="kpi-vendas">—</div>
+    </div>
+    <div class="kpi-card" style="border-top-color:#d97706">
+      <div class="kpi-label">Receita do Mês</div>
+      <div class="kpi-value" id="kpi-receita">—</div>
+    </div>
+    <div class="kpi-card" style="border-top-color:#dc2626">
+      <div class="kpi-label">Pedidos Pendentes</div>
+      <div class="kpi-value" id="kpi-pendentes">—</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-bottom:16px">⏳ Pedidos Pendentes</h3>
+    <div id="tabela-pendentes"></div>
+  </div>
+
+  <div class="card" style="margin-top:20px">
+    <h3 style="margin-bottom:16px">🕐 Últimas Vendas</h3>
+    <div id="tabela-recentes"></div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+requireAdmin();
+
+async function carregar() {
+  const [produtos, vendas] = await Promise.all([
+    api.produtosAdmin(),
+    api.todasVendas()
+  ]);
+
+  const agora = new Date();
+  const mesAtual = agora.getMonth();
+  const anoAtual = agora.getFullYear();
+
+  const vendasMes = vendas.filter(v => {
+    const d = new Date(v.data_venda);
+    return d.getMonth() === mesAtual && d.getFullYear() === anoAtual;
+  });
+
+  const pendentes = vendas.filter(v => v.status === 'pendente');
+  const receita = vendasMes.reduce((s, v) => s + v.valor_total, 0);
+
+  document.getElementById('kpi-produtos').textContent  = produtos.filter(p => p.ativo).length;
+  document.getElementById('kpi-vendas').textContent    = vendasMes.length;
+  document.getElementById('kpi-receita').textContent   = fmtMoeda(receita);
+  document.getElementById('kpi-pendentes').textContent = pendentes.length;
+
+  renderTabela('tabela-pendentes', pendentes.slice(0, 5));
+  renderTabela('tabela-recentes', vendas.slice(0, 8));
+}
+
+function renderTabela(elId, lista) {
+  const el = document.getElementById(elId);
+  if (!lista.length) { el.innerHTML = '<p style="color:#6b7280;padding:12px">Nenhum registro.</p>'; return; }
+  el.innerHTML = `
+    <table>
+      <thead><tr><th>#</th><th>Cliente</th><th>Data</th><th>Total</th><th>Status</th><th>Ação</th></tr></thead>
+      <tbody>
+        ${lista.map(v => `
+          <tr>
+            <td><strong>#${v.id}</strong></td>
+            <td>${v.cliente_nome}</td>
+            <td>${fmtData(v.data_venda)}</td>
+            <td><strong style="color:#2563eb">${fmtMoeda(v.valor_total)}</strong></td>
+            <td><span class="status status-${v.status}">${v.status}</span></td>
+            <td>
+              <select onchange="atualizarStatus(${v.id}, this.value)" style="padding:4px 8px;border-radius:4px;border:1px solid #e5e7eb;font-size:.82rem">
+                <option value="">Alterar...</option>
+                <option value="pago">Pago</option>
+                <option value="enviado">Enviado</option>
+                <option value="concluido">Concluído</option>
+                <option value="cancelado">Cancelado</option>
+              </select>
+            </td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+async function atualizarStatus(id, status) {
+  if (!status) return;
+  try {
+    await api.atualizarStatus(id, status);
+    toast('Status do pedido #' + id + ' atualizado para ' + status);
+    carregar();
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+carregar();
+</script>
+</body>
+</html>

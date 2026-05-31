@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Catálogo – ShopPIE</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav>
+  <span class="logo">🛒 ShopPIE</span>
+  <a href="catalogo.html">Produtos</a>
+  <a href="pedidos.html">Meus Pedidos</a>
+  <a href="#" id="nav-admin" style="display:none" onclick="irAdmin()">Painel Admin</a>
+  <span id="nav-user"></span>
+  <a href="#" onclick="abrirCarrinho()" style="position:relative">
+    🛒 Carrinho
+    <span class="badge" id="badge-qtd">0</span>
+  </a>
+  <a href="#" onclick="sair()">Sair</a>
+</nav>
+
+<!-- PAINEL DO CARRINHO -->
+<div class="carrinho-panel" id="carrinho-panel">
+  <div class="carrinho-header">
+    🛒 Carrinho
+    <button onclick="fecharCarrinho()" style="background:none;border:none;cursor:pointer;font-size:1.2rem">✕</button>
+  </div>
+  <div class="carrinho-itens" id="carrinho-itens"></div>
+  <div class="carrinho-footer">
+    <div class="carrinho-total">
+      <span>Total</span>
+      <span id="carrinho-total-val">R$ 0,00</span>
+    </div>
+    <button class="btn btn-success btn-full" onclick="irCheckout()">Finalizar Compra →</button>
+  </div>
+</div>
+<div id="overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:199" onclick="fecharCarrinho()"></div>
+
+<div class="container">
+  <!-- FILTROS -->
+  <div class="card" style="padding:16px">
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+      <input type="text" id="busca" placeholder="🔍 Buscar produto..." style="flex:1;min-width:200px;padding:10px 14px;border:1px solid #e5e7eb;border-radius:8px;font-size:.95rem" oninput="filtrar()">
+      <select id="filtro-cat" style="padding:10px 14px;border:1px solid #e5e7eb;border-radius:8px;font-size:.95rem" onchange="filtrar()">
+        <option value="">Todas as categorias</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="grid" class="produtos-grid"></div>
+  <div id="empty" class="empty" style="display:none">Nenhum produto encontrado.</div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+requireAuth();
+
+const u = getUsuario();
+document.getElementById('nav-user').textContent = 'Olá, ' + u?.nome;
+if (isAdmin()) document.getElementById('nav-admin').style.display = '';
+
+function irAdmin() { window.location.href = '/admin/dashboard.html'; }
+function sair() { localStorage.clear(); window.location.href = '/index.html'; }
+
+// Carrinho UI
+function abrirCarrinho() {
+  document.getElementById('carrinho-panel').classList.add('open');
+  document.getElementById('overlay').style.display = '';
+  renderCarrinho();
+}
+function fecharCarrinho() {
+  document.getElementById('carrinho-panel').classList.remove('open');
+  document.getElementById('overlay').style.display = 'none';
+}
+function irCheckout() {
+  if (!carrinho.count()) return;
+  fecharCarrinho();
+  window.location.href = 'checkout.html';
+}
+
+function renderCarrinho() {
+  const itens = carrinho.get();
+  const el = document.getElementById('carrinho-itens');
+  document.getElementById('badge-qtd').textContent = carrinho.count();
+  document.getElementById('carrinho-total-val').textContent = fmtMoeda(carrinho.total());
+
+  if (!itens.length) { el.innerHTML = '<p style="text-align:center;color:#6b7280;margin-top:32px">Carrinho vazio</p>'; return; }
+
+  el.innerHTML = itens.map(i => `
+    <div class="carrinho-item">
+      <div class="carrinho-item-info">
+        <div class="carrinho-item-nome">${i.nome}</div>
+        <div class="carrinho-item-preco">${fmtMoeda(i.preco)}</div>
+        <div class="qty-ctrl" style="margin-top:6px">
+          <button onclick="alterarQtd(${i.id_produto},-1)">−</button>
+          <span>${i.quantidade}</span>
+          <button onclick="alterarQtd(${i.id_produto},1)">+</button>
+          <button onclick="removerItem(${i.id_produto})" style="margin-left:8px;color:#dc2626;border:none;background:none;cursor:pointer;font-size:1rem">🗑</button>
+        </div>
+      </div>
+      <div style="font-weight:700;color:#2563eb;white-space:nowrap">${fmtMoeda(i.preco*i.quantidade)}</div>
+    </div>
+  `).join('');
+}
+
+function alterarQtd(id, delta) {
+  const itens = carrinho.get();
+  const item = itens.find(i => i.id_produto === id);
+  if (item) carrinho.atualizar(id, item.quantidade + delta);
+  renderCarrinho();
+}
+function removerItem(id) { carrinho.remove(id); renderCarrinho(); }
+
+function adicionarAoCarrinho(produto) {
+  carrinho.add(produto);
+  renderCarrinho();
+  toast('✓ ' + produto.nome + ' adicionado ao carrinho');
+}
+
+// Catálogo
+let todosOsProdutos = [];
+
+async function carregarCategorias() {
+  const cats = await api.categorias();
+  const sel = document.getElementById('filtro-cat');
+  cats.forEach(c => sel.innerHTML += `<option value="${c.id}">${c.nome}</option>`);
+}
+
+async function carregarProdutos() {
+  todosOsProdutos = await api.produtos();
+  renderProdutos(todosOsProdutos);
+}
+
+function filtrar() {
+  const busca = document.getElementById('busca').value.toLowerCase();
+  const cat   = document.getElementById('filtro-cat').value;
+  const filtrados = todosOsProdutos.filter(p =>
+    p.nome.toLowerCase().includes(busca) &&
+    (!cat || String(p.id_categoria) === cat)
+  );
+  renderProdutos(filtrados);
+}
+
+const EMOJIS = { 1:'📱', 2:'👕', 3:'🏠', 4:'⚽' };
+
+function renderProdutos(lista) {
+  const grid = document.getElementById('grid');
+  const empty = document.getElementById('empty');
+  if (!lista.length) { grid.innerHTML = ''; empty.style.display = ''; return; }
+  empty.style.display = 'none';
+  grid.innerHTML = lista.map(p => `
+    <div class="produto-card">
+      <div class="produto-img">${EMOJIS[p.id_categoria] || '📦'}</div>
+      <div class="produto-info">
+        <div class="produto-nome">${p.nome}</div>
+        <div class="produto-cat">${p.categoria_nome || ''}</div>
+        <div class="produto-preco">${fmtMoeda(p.preco)}</div>
+        <div class="produto-estoque">Estoque: ${p.estoque} un.</div>
+        <button class="btn btn-primary btn-full btn-sm"
+          onclick='adicionarAoCarrinho(${JSON.stringify(p)})'
+          ${p.estoque===0?'disabled style="opacity:.5"':''}>
+          ${p.estoque===0?'Sem estoque':'+ Adicionar ao carrinho'}
+        </button>
+      </div>
+    </div>
+  `).join('');
+}
+
+renderCarrinho();
+carregarCategorias();
+carregarProdutos();
+</script>
+</body>
+</html>

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Produtos – Admin ShopPIE</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<nav>
+  <span class="logo">🛒 ShopPIE Admin</span>
+  <a href="dashboard.html">Dashboard</a>
+  <a href="produtos.html">Produtos</a>
+  <a href="vendas.html">Vendas</a>
+  <a href="../catalogo.html" style="margin-left:auto">Ver Loja</a>
+  <a href="#" onclick="localStorage.clear();window.location.href='/index.html'">Sair</a>
+</nav>
+
+<div class="container">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
+    <h2 class="page-title" style="margin:0">📦 Cadastro de Produtos</h2>
+    <button class="btn btn-primary" onclick="abrirModal()">+ Novo Produto</button>
+  </div>
+
+  <div class="card" style="padding:0;overflow:hidden">
+    <table id="tabela">
+      <thead>
+        <tr>
+          <th>#</th><th>Nome</th><th>SKU</th><th>Categoria</th>
+          <th>Preço</th><th>Estoque</th><th>Status</th><th>Ações</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- MODAL CADASTRO/EDIÇÃO -->
+<div id="modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:300;align-items:center;justify-content:center">
+  <div style="background:#fff;border-radius:10px;padding:28px;max-width:540px;width:90%;max-height:90vh;overflow-y:auto;position:relative">
+    <button onclick="fecharModal()" style="position:absolute;top:12px;right:16px;background:none;border:none;font-size:1.4rem;cursor:pointer">✕</button>
+    <h3 id="modal-titulo" style="margin-bottom:20px">Novo Produto</h3>
+    <div id="modal-erro" class="alert alert-error" style="display:none"></div>
+
+    <div class="form-row">
+      <div class="form-group">
+        <label>Nome *</label>
+        <input type="text" id="f-nome" placeholder="Nome do produto">
+      </div>
+      <div class="form-group">
+        <label>SKU *</label>
+        <input type="text" id="f-sku" placeholder="EX: ELET-001">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Preço (R$) *</label>
+        <input type="number" id="f-preco" min="0" step="0.01" placeholder="0,00">
+      </div>
+      <div class="form-group">
+        <label>Estoque *</label>
+        <input type="number" id="f-estoque" min="0" placeholder="0">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>Categoria</label>
+      <select id="f-categoria"></select>
+    </div>
+    <div class="form-group">
+      <label>Descrição</label>
+      <textarea id="f-descricao" rows="3" placeholder="Descrição opcional do produto"></textarea>
+    </div>
+    <div id="wrap-ativo" class="form-group" style="display:none">
+      <label>Status</label>
+      <select id="f-ativo">
+        <option value="1">Ativo</option>
+        <option value="0">Inativo</option>
+      </select>
+    </div>
+
+    <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:8px">
+      <button class="btn btn-outline" onclick="fecharModal()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvar()">Salvar Produto</button>
+    </div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+requireAdmin();
+
+let editandoId = null;
+let categorias = [];
+
+async function carregar() {
+  const [prods, cats] = await Promise.all([api.produtosAdmin(), api.categorias()]);
+  categorias = cats;
+
+  const sel = document.getElementById('f-categoria');
+  sel.innerHTML = '<option value="">Sem categoria</option>' +
+    cats.map(c => `<option value="${c.id}">${c.nome}</option>`).join('');
+
+  const tbody = document.getElementById('tbody');
+  if (!prods.length) { tbody.innerHTML = '<tr><td colspan="8" class="empty">Nenhum produto cadastrado.</td></tr>'; return; }
+
+  tbody.innerHTML = prods.map(p => `
+    <tr>
+      <td>${p.id}</td>
+      <td><strong>${p.nome}</strong><br><small style="color:#6b7280">${p.descricao||''}</small></td>
+      <td><code style="font-size:.82rem;background:#f3f4f6;padding:2px 6px;border-radius:4px">${p.sku}</code></td>
+      <td>${p.categoria_nome||'—'}</td>
+      <td><strong style="color:#2563eb">${fmtMoeda(p.preco)}</strong></td>
+      <td>${p.estoque} un.</td>
+      <td><span class="status" style="background:${p.ativo?'#d1fae5':'#fee2e2'};color:${p.ativo?'#065f46':'#991b1b'}">${p.ativo?'Ativo':'Inativo'}</span></td>
+      <td>
+        <button class="btn btn-outline btn-sm" onclick="editar(${JSON.stringify(p).replace(/"/g,'&quot;')})">✏ Editar</button>
+        <button class="btn btn-danger btn-sm" onclick="excluir(${p.id},'${p.nome}')">🗑</button>
+      </td>
+    </tr>`).join('');
+}
+
+function abrirModal() {
+  editandoId = null;
+  document.getElementById('modal-titulo').textContent = 'Novo Produto';
+  ['f-nome','f-sku','f-descricao'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('f-preco').value = '';
+  document.getElementById('f-estoque').value = '';
+  document.getElementById('f-categoria').value = '';
+  document.getElementById('wrap-ativo').style.display = 'none';
+  document.getElementById('modal-erro').style.display = 'none';
+  document.getElementById('modal').style.display = 'flex';
+}
+
+function editar(p) {
+  editandoId = p.id;
+  document.getElementById('modal-titulo').textContent = 'Editar Produto';
+  document.getElementById('f-nome').value      = p.nome;
+  document.getElementById('f-sku').value       = p.sku;
+  document.getElementById('f-preco').value     = p.preco;
+  document.getElementById('f-estoque').value   = p.estoque;
+  document.getElementById('f-descricao').value = p.descricao || '';
+  document.getElementById('f-categoria').value = p.id_categoria || '';
+  document.getElementById('f-ativo').value     = p.ativo;
+  document.getElementById('wrap-ativo').style.display = '';
+  document.getElementById('modal-erro').style.display = 'none';
+  document.getElementById('modal').style.display = 'flex';
+}
+
+function fecharModal() { document.getElementById('modal').style.display = 'none'; }
+
+async function salvar() {
+  const dados = {
+    nome:        document.getElementById('f-nome').value.trim(),
+    sku:         document.getElementById('f-sku').value.trim(),
+    preco:       parseFloat(document.getElementById('f-preco').value),
+    estoque:     parseInt(document.getElementById('f-estoque').value),
+    descricao:   document.getElementById('f-descricao').value.trim(),
+    id_categoria:document.getElementById('f-categoria').value || null,
+    ativo:       parseInt(document.getElementById('f-ativo').value),
+  };
+
+  if (!dados.nome || !dados.sku || isNaN(dados.preco) || isNaN(dados.estoque))
+    return mostrarErroModal('Preencha nome, SKU, preço e estoque.');
+
+  try {
+    if (editandoId) await api.editarProduto(editandoId, dados);
+    else            await api.criarProduto(dados);
+    fecharModal();
+    toast(editandoId ? 'Produto atualizado!' : 'Produto cadastrado!');
+    carregar();
+  } catch(e) { mostrarErroModal(e.message); }
+}
+
+async function excluir(id, nome) {
+  if (!confirm(`Desativar o produto "${nome}"?`)) return;
+  try {
+    await api.excluirProduto(id);
+    toast('Produto desativado.');
+    carregar();
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+function mostrarErroModal(msg) {
+  const el = document.getElementById('modal-erro');
+  el.textContent = msg;
+  el.style.display = '';
+}
+
+carregar();
+</script>
+</body>
+</html>

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Finalizar Compra – ShopPIE</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<nav>
+  <span class="logo">🛒 ShopPIE</span>
+  <a href="catalogo.html">← Voltar ao catálogo</a>
+  <span id="nav-user" style="margin-left:auto"></span>
+</nav>
+
+<div class="container" style="max-width:720px">
+  <h2 class="page-title">Finalizar Compra</h2>
+
+  <!-- STEPPER -->
+  <div class="stepper">
+    <div class="step done"  id="s1"><div class="step-num">✓</div><div class="step-label">Carrinho</div></div>
+    <div class="step-line"></div>
+    <div class="step active" id="s2"><div class="step-num">2</div><div class="step-label">Entrega</div></div>
+    <div class="step-line"></div>
+    <div class="step" id="s3"><div class="step-num">3</div><div class="step-label">Pagamento</div></div>
+  </div>
+
+  <div id="erro" class="alert alert-error" style="display:none"></div>
+
+  <!-- ETAPA 2: ENTREGA -->
+  <div id="etapa-entrega" class="card">
+    <h3 style="margin-bottom:16px">Endereço de Entrega</h3>
+    <div class="form-group">
+      <label>Rua e número</label>
+      <input type="text" id="rua" placeholder="Ex: Rua das Flores, 123" required>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Bairro</label>
+        <input type="text" id="bairro" placeholder="Bairro">
+      </div>
+      <div class="form-group">
+        <label>Cidade / UF</label>
+        <input type="text" id="cidade" placeholder="Campo Grande / MS">
+      </div>
+    </div>
+    <div class="form-group">
+      <label>CEP</label>
+      <input type="text" id="cep" placeholder="00000-000" maxlength="9">
+    </div>
+    <div style="display:flex;justify-content:flex-end">
+      <button class="btn btn-primary" onclick="irPagamento()">Continuar →</button>
+    </div>
+  </div>
+
+  <!-- ETAPA 3: PAGAMENTO -->
+  <div id="etapa-pagamento" class="card" style="display:none">
+    <h3 style="margin-bottom:16px">Forma de Pagamento</h3>
+    <div class="form-group">
+      <label>Selecione</label>
+      <select id="forma">
+        <option value="pix">PIX</option>
+        <option value="cartao_credito">Cartão de Crédito</option>
+        <option value="cartao_debito">Cartão de Débito</option>
+        <option value="boleto">Boleto Bancário</option>
+      </select>
+    </div>
+
+    <div class="card" style="background:#f9fafb;border:1px solid #e5e7eb;margin-bottom:16px">
+      <h4 style="margin-bottom:12px">Resumo do Pedido</h4>
+      <div id="resumo-itens"></div>
+      <hr style="margin:12px 0;border:none;border-top:1px solid #e5e7eb">
+      <div style="display:flex;justify-content:space-between;font-weight:700;font-size:1.1rem">
+        <span>Total</span>
+        <span id="resumo-total" style="color:#2563eb"></span>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:12px;justify-content:flex-end">
+      <button class="btn btn-outline" onclick="voltarEntrega()">← Voltar</button>
+      <button class="btn btn-success" onclick="confirmarPedido()">✓ Confirmar Pedido</button>
+    </div>
+  </div>
+
+  <!-- ETAPA SUCESSO -->
+  <div id="etapa-sucesso" class="card" style="display:none;text-align:center;padding:40px">
+    <div style="font-size:4rem;margin-bottom:16px">🎉</div>
+    <h2 style="color:#16a34a;margin-bottom:8px">Pedido confirmado!</h2>
+    <p style="color:#6b7280;margin-bottom:8px">Número do pedido: <strong id="num-pedido" style="color:#2563eb"></strong></p>
+    <p style="color:#6b7280;margin-bottom:24px">Você pode acompanhar em <em>Meus Pedidos</em>.</p>
+    <div style="display:flex;gap:12px;justify-content:center">
+      <a href="pedidos.html" class="btn btn-primary">Ver Meus Pedidos</a>
+      <a href="catalogo.html" class="btn btn-outline">Continuar Comprando</a>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+requireAuth();
+document.getElementById('nav-user').textContent = 'Olá, ' + getUsuario()?.nome;
+
+let enderecoFinal = '';
+
+if (!carrinho.count()) window.location.href = 'catalogo.html';
+
+function irPagamento() {
+  const rua = document.getElementById('rua').value.trim();
+  const bairro = document.getElementById('bairro').value.trim();
+  const cidade = document.getElementById('cidade').value.trim();
+  const cep = document.getElementById('cep').value.trim();
+  if (!rua || !cidade) { mostrarErro('Preencha rua e cidade.'); return; }
+  enderecoFinal = `${rua}, ${bairro} – ${cidade} – CEP ${cep}`;
+
+  document.getElementById('etapa-entrega').style.display = 'none';
+  document.getElementById('etapa-pagamento').style.display = '';
+  document.getElementById('s2').className = 'step done';
+  document.getElementById('s3').className = 'step active';
+  document.getElementById('erro').style.display = 'none';
+  renderResumo();
+}
+
+function voltarEntrega() {
+  document.getElementById('etapa-entrega').style.display = '';
+  document.getElementById('etapa-pagamento').style.display = 'none';
+  document.getElementById('s2').className = 'step active';
+  document.getElementById('s3').className = 'step';
+}
+
+function renderResumo() {
+  const itens = carrinho.get();
+  document.getElementById('resumo-itens').innerHTML = itens.map(i =>
+    `<div style="display:flex;justify-content:space-between;margin-bottom:6px;font-size:.9rem">
+      <span>${i.nome} × ${i.quantidade}</span>
+      <span>${fmtMoeda(i.preco * i.quantidade)}</span>
+    </div>`
+  ).join('');
+  document.getElementById('resumo-total').textContent = fmtMoeda(carrinho.total());
+}
+
+async function confirmarPedido() {
+  const forma = document.getElementById('forma').value;
+  const itens = carrinho.get().map(i => ({ id_produto: i.id_produto, quantidade: i.quantidade }));
+  try {
+    const res = await api.registrarVenda({ itens, endereco_entrega: enderecoFinal, forma_pagamento: forma });
+    carrinho.limpar();
+    document.getElementById('etapa-pagamento').style.display = 'none';
+    document.getElementById('etapa-sucesso').style.display = '';
+    document.getElementById('num-pedido').textContent = '#' + res.pedido;
+  } catch(e) { mostrarErro(e.message); }
+}
+
+function mostrarErro(msg) {
+  const el = document.getElementById('erro');
+  el.textContent = msg;
+  el.style.display = '';
+}
+</script>
+</body>
+</html>

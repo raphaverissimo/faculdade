@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Meus Pedidos – ShopPIE</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<nav>
+  <span class="logo">🛒 ShopPIE</span>
+  <a href="catalogo.html">Produtos</a>
+  <a href="pedidos.html">Meus Pedidos</a>
+  <a href="#" id="nav-admin" style="display:none" onclick="window.location.href='/admin/dashboard.html'">Painel Admin</a>
+  <span id="nav-user" style="margin-left:auto"></span>
+  <a href="#" onclick="localStorage.clear();window.location.href='/index.html'">Sair</a>
+</nav>
+
+<div class="container">
+  <h2 class="page-title">📦 Meus Pedidos</h2>
+
+  <!-- FILTROS -->
+  <div class="card" style="padding:16px;margin-bottom:20px">
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+      <div>
+        <label style="font-size:.8rem;color:#6b7280;display:block;margin-bottom:4px">De</label>
+        <input type="date" id="f-inicio" style="padding:8px;border:1px solid #e5e7eb;border-radius:6px">
+      </div>
+      <div>
+        <label style="font-size:.8rem;color:#6b7280;display:block;margin-bottom:4px">Até</label>
+        <input type="date" id="f-fim" style="padding:8px;border:1px solid #e5e7eb;border-radius:6px">
+      </div>
+      <div>
+        <label style="font-size:.8rem;color:#6b7280;display:block;margin-bottom:4px">Status</label>
+        <select id="f-status" style="padding:8px;border:1px solid #e5e7eb;border-radius:6px">
+          <option value="">Todos</option>
+          <option value="pendente">Pendente</option>
+          <option value="pago">Pago</option>
+          <option value="enviado">Enviado</option>
+          <option value="concluido">Concluído</option>
+          <option value="cancelado">Cancelado</option>
+        </select>
+      </div>
+      <button class="btn btn-primary btn-sm" style="margin-top:18px" onclick="carregar()">Filtrar</button>
+    </div>
+  </div>
+
+  <div id="lista"></div>
+</div>
+
+<!-- MODAL DETALHES -->
+<div id="modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:300;display:none;align-items:center;justify-content:center">
+  <div style="background:#fff;border-radius:10px;padding:28px;max-width:580px;width:90%;max-height:80vh;overflow-y:auto;position:relative">
+    <button onclick="fecharModal()" style="position:absolute;top:12px;right:16px;background:none;border:none;font-size:1.4rem;cursor:pointer">✕</button>
+    <div id="modal-conteudo"></div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+requireAuth();
+const u = getUsuario();
+document.getElementById('nav-user').textContent = 'Olá, ' + u?.nome;
+if (isAdmin()) document.getElementById('nav-admin').style.display = '';
+
+async function carregar() {
+  const params = new URLSearchParams();
+  const ini = document.getElementById('f-inicio').value;
+  const fim = document.getElementById('f-fim').value;
+  const st  = document.getElementById('f-status').value;
+  if (ini) params.set('data_inicio', ini);
+  if (fim) params.set('data_fim', fim);
+  if (st)  params.set('status', st);
+
+  const pedidos = await api.minhasVendas(params.toString());
+  const el = document.getElementById('lista');
+
+  if (!pedidos.length) {
+    el.innerHTML = '<div class="empty card">Nenhum pedido encontrado.</div>';
+    return;
+  }
+
+  el.innerHTML = `
+    <div class="card" style="padding:0;overflow:hidden">
+      <table>
+        <thead>
+          <tr>
+            <th>Pedido</th>
+            <th>Data</th>
+            <th>Total</th>
+            <th>Pagamento</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${pedidos.map(p => `
+            <tr>
+              <td><strong>#${p.id}</strong></td>
+              <td>${fmtData(p.data_venda)}</td>
+              <td><strong style="color:#2563eb">${fmtMoeda(p.valor_total)}</strong></td>
+              <td style="text-transform:capitalize">${p.forma_pagamento.replace('_',' ')}</td>
+              <td><span class="status status-${p.status}">${p.status}</span></td>
+              <td><button class="btn btn-outline btn-sm" onclick="verDetalhes(${p.id})">Ver detalhes</button></td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+async function verDetalhes(id) {
+  const p = await api.detalhesVenda(id);
+  document.getElementById('modal-conteudo').innerHTML = `
+    <h3 style="margin-bottom:4px">Pedido #${p.id}</h3>
+    <p style="color:#6b7280;font-size:.85rem;margin-bottom:16px">${fmtData(p.data_venda)} &bull; <span class="status status-${p.status}">${p.status}</span></p>
+    <p style="font-size:.9rem;margin-bottom:16px"><strong>Entrega:</strong> ${p.endereco_entrega}</p>
+    <p style="font-size:.9rem;margin-bottom:16px"><strong>Pagamento:</strong> ${p.forma_pagamento.replace('_',' ')}</p>
+    <table>
+      <thead><tr><th>Produto</th><th>Qtd</th><th>Unit.</th><th>Subtotal</th></tr></thead>
+      <tbody>
+        ${p.itens.map(i => `
+          <tr>
+            <td>${i.produto_nome}</td>
+            <td>${i.quantidade}</td>
+            <td>${fmtMoeda(i.preco_unitario)}</td>
+            <td>${fmtMoeda(i.subtotal)}</td>
+          </tr>`).join('')}
+      </tbody>
+    </table>
+    <div style="text-align:right;margin-top:12px;font-size:1.1rem;font-weight:700">
+      Total: <span style="color:#2563eb">${fmtMoeda(p.valor_total)}</span>
+    </div>`;
+  document.getElementById('modal').style.display = 'flex';
+}
+
+function fecharModal() { document.getElementById('modal').style.display = 'none'; }
+
+carregar();
+</script>
+</body>
+</html>

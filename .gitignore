@@ -1,0 +1,7 @@
+node_modules/
+database/ecommerce.db
+*.db
+.env
+screenshot*.js
+screenshot*.png
+ss_*.png

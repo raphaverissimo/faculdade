@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vendas – Admin ShopPIE</title>
+  <link rel="stylesheet" href="../css/style.css">
+</head>
+<body>
+<nav>
+  <span class="logo">🛒 ShopPIE Admin</span>
+  <a href="dashboard.html">Dashboard</a>
+  <a href="produtos.html">Produtos</a>
+  <a href="vendas.html">Vendas</a>
+  <a href="../catalogo.html" style="margin-left:auto">Ver Loja</a>
+  <a href="#" onclick="localStorage.clear();window.location.href='/index.html'">Sair</a>
+</nav>
+
+<div class="container">
+  <h2 class="page-title">🧾 Registro de Vendas</h2>
+
+  <!-- FILTROS -->
+  <div class="card" style="padding:16px;margin-bottom:20px">
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+      <div>
+        <label style="font-size:.8rem;color:#6b7280;display:block;margin-bottom:4px">Status</label>
+        <select id="f-status" style="padding:9px 12px;border:1px solid #e5e7eb;border-radius:6px">
+          <option value="">Todos</option>
+          <option value="pendente">Pendente</option>
+          <option value="pago">Pago</option>
+          <option value="enviado">Enviado</option>
+          <option value="concluido">Concluído</option>
+          <option value="cancelado">Cancelado</option>
+        </select>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="carregar()">Filtrar</button>
+      <span id="total-label" style="margin-left:auto;font-weight:700;font-size:1rem;color:#2563eb"></span>
+    </div>
+  </div>
+
+  <div class="card" style="padding:0;overflow:hidden">
+    <table>
+      <thead>
+        <tr><th>#</th><th>Cliente</th><th>Data</th><th>Pagamento</th><th>Total</th><th>Status</th><th>Ações</th></tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- MODAL DETALHES -->
+<div id="modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:300;align-items:center;justify-content:center">
+  <div style="background:#fff;border-radius:10px;padding:28px;max-width:600px;width:90%;max-height:85vh;overflow-y:auto;position:relative">
+    <button onclick="document.getElementById('modal').style.display='none'" style="position:absolute;top:12px;right:16px;background:none;border:none;font-size:1.4rem;cursor:pointer">✕</button>
+    <div id="modal-corpo"></div>
+  </div>
+</div>
+
+<script src="../js/api.js"></script>
+<script>
+requireAdmin();
+
+async function carregar() {
+  const status = document.getElementById('f-status').value;
+  const vendas = await api.todasVendas(status ? 'status='+status : '');
+
+  const total = vendas.reduce((s,v) => s + v.valor_total, 0);
+  document.getElementById('total-label').textContent =
+    `${vendas.length} venda(s) · Total: ${fmtMoeda(total)}`;
+
+  const tbody = document.getElementById('tbody');
+  if (!vendas.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty">Nenhuma venda encontrada.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = vendas.map(v => `
+    <tr>
+      <td><strong>#${v.id}</strong></td>
+      <td>
+        <strong>${v.cliente_nome}</strong><br>
+        <small style="color:#6b7280">${v.cliente_email}</small>
+      </td>
+      <td>${fmtData(v.data_venda)}</td>
+      <td style="text-transform:capitalize">${v.forma_pagamento.replace(/_/g,' ')}</td>
+      <td><strong style="color:#2563eb">${fmtMoeda(v.valor_total)}</strong></td>
+      <td>
+        <select onchange="atualizarStatus(${v.id},this.value)" style="padding:4px 8px;border-radius:4px;border:1px solid #e5e7eb;font-size:.82rem">
+          <option value="${v.status}" selected>${v.status}</option>
+          ${['pendente','pago','enviado','concluido','cancelado']
+              .filter(s => s!==v.status)
+              .map(s=>`<option value="${s}">${s}</option>`).join('')}
+        </select>
+      </td>
+      <td><button class="btn btn-outline btn-sm" onclick="verDetalhes(${v.id})">Detalhes</button></td>
+    </tr>`).join('');
+}
+
+async function atualizarStatus(id, status) {
+  try {
+    await api.atualizarStatus(id, status);
+    toast('Status do pedido #' + id + ' atualizado para ' + status);
+    carregar();
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+async function verDetalhes(id) {
+  const v = await api.detalhesVenda(id);
+  document.getElementById('modal-corpo').innerHTML = `
+    <h3 style="margin-bottom:6px">Pedido #${v.id}</h3>
+    <p style="color:#6b7280;font-size:.85rem;margin-bottom:12px">${fmtData(v.data_venda)} &bull; <span class="status status-${v.status}">${v.status}</span></p>
+    <p style="font-size:.9rem;margin-bottom:6px"><strong>Entrega:</strong> ${v.endereco_entrega}</p>
+    <p style="font-size:.9rem;margin-bottom:16px"><strong>Pagamento:</strong> ${v.forma_pagamento.replace(/_/g,' ')}</p>
+    <h4 style="margin-bottom:8px">Itens</h4>
+    <table>
+      <thead><tr><th>Produto</th><th>SKU</th><th>Qtd</th><th>Unit.</th><th>Subtotal</th></tr></thead>
+      <tbody>
+        ${v.itens.map(i=>`
+          <tr>
+            <td>${i.produto_nome}</td>
+            <td><code style="font-size:.8rem;background:#f3f4f6;padding:2px 6px;border-radius:4px">${i.sku}</code></td>
+            <td>${i.quantidade}</td>
+            <td>${fmtMoeda(i.preco_unitario)}</td>
+            <td>${fmtMoeda(i.subtotal)}</td>
+          </tr>`).join('')}
+      </tbody>
+    </table>
+    <div style="text-align:right;margin-top:14px;font-size:1.1rem;font-weight:700">
+      Total: <span style="color:#2563eb">${fmtMoeda(v.valor_total)}</span>
+    </div>`;
+  document.getElementById('modal').style.display = 'flex';
+}
+
+carregar();
+</script>
+</body>
+</html>
